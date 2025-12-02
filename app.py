@@ -1,6 +1,5 @@
 import os
 import datetime as dt
-import pickle  # optional jika nanti perlu format .pkl
 
 import numpy as np
 import pandas as pd
@@ -9,7 +8,6 @@ import streamlit as st
 import yfinance as yf
 import tensorflow as tf
 
-from math import sqrt
 from sklearn.metrics import mean_absolute_error
 from joblib import load as joblib_load
 
@@ -21,7 +19,7 @@ EVAL_DAYS = 7               # 7 hari ke belakang untuk evaluasi
 DEFAULT_FORECAST_DAYS = 7   # default horizon ke depan
 TICKER = "BNB-USD"
 
-# Artefak model & scaler (LETakkan di folder yang sama dengan app.py)
+# Artefak model & scaler (letakkan di folder yang sama dengan app.py)
 LSTM_PATH = "model_lstm_bnb.h5"
 BILSTM_PATH = "model_bilstm_bnb.h5"
 SCALER_PATH = "scaler_bnb.joblib"
@@ -33,7 +31,7 @@ BNB_LOGO_URL = "https://i.ibb.co.com/8DGZs0r9/pngwing-com-1.png"
 # FUNGSI BANTU
 # ==============================
 def mean_absolute_percentage_error(y_true, y_pred):
-    \"\"\"MAPE custom (hindari pembagian dengan nol).\"\"\"
+    """MAPE custom (hindari pembagian dengan nol)."""
     y_true = np.array(y_true, dtype=float)
     y_pred = np.array(y_pred, dtype=float)
     mask = y_true != 0
@@ -45,7 +43,7 @@ def mean_absolute_percentage_error(y_true, y_pred):
 
 
 def create_sliding_window(data, window_size):
-    \"\"\"Buat X, y dengan skema sliding window dari data 1D (scaled).\"\"\"
+    """Buat X, y dengan skema sliding window dari data 1D (scaled)."""
     X, y = [], []
     for i in range(window_size, len(data)):
         X.append(data[i - window_size:i, 0])
@@ -56,30 +54,30 @@ def create_sliding_window(data, window_size):
 def hari_indo_from_date(d):
     if isinstance(d, pd.Timestamp):
         d = d.date()
-    hari_list = [\"Senin\", \"Selasa\", \"Rabu\", \"Kamis\", \"Jumat\", \"Sabtu\", \"Minggu\"]
+    hari_list = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
     return hari_list[d.weekday()]
 
 
 def format_tanggal_indo(d):
     if isinstance(d, pd.Timestamp):
         d = d.date()
-    bulan_list = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"Mei\", \"Jun\",
-                  \"Jul\", \"Agu\", \"Sep\", \"Okt\", \"Nov\", \"Des\"]
+    bulan_list = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
+                  "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
     hari = hari_indo_from_date(d)
     bulan = bulan_list[d.month - 1]
-    return f\"{hari}, {d.day:02d} {bulan} {d.year}\"
+    return f"{hari}, {d.day:02d} {bulan} {d.year}"
 
 
 @st.cache_data(show_spinner=False, ttl=600)
 def load_daily_data(ticker=TICKER):
-    \"\"\"
+    """
     Ambil data harian BNB (1d).
     Urutan prioritas:
     1) Yahoo Finance (period=5y, interval=1d)
     2) Kalau kosong, coba Yahoo lagi dengan parameter alternatif
     3) Kalau masih kosong, fallback ke file lokal 'bnb_price.csv'
     Output: df dengan kolom ['Date', 'Price'] terurut naik.
-    \"\"\"
+    """
     daily = None
     error_yf = None
 
@@ -87,8 +85,8 @@ def load_daily_data(ticker=TICKER):
     try:
         daily = yf.download(
             ticker,
-            period=\"5y\",
-            interval=\"1d\",
+            period="5y",
+            interval="1d",
             auto_adjust=False,
             progress=False,
         )
@@ -100,8 +98,8 @@ def load_daily_data(ticker=TICKER):
         try:
             daily = yf.download(
                 ticker,
-                start=\"2020-01-01\",
-                interval=\"1d\",
+                start="2020-01-01",
+                interval="1d",
                 auto_adjust=False,
                 progress=False,
             )
@@ -111,51 +109,51 @@ def load_daily_data(ticker=TICKER):
     # --- Kalau Yahoo tetap kosong, coba fallback ke CSV lokal ---
     if daily is None or len(daily) == 0:
         # fallback ke file CSV lokal (opsional, tapi sangat membantu)
-        if os.path.exists(\"bnb_price.csv\"):
-            df_local = pd.read_csv(\"bnb_price.csv\")
+        if os.path.exists("bnb_price.csv"):
+            df_local = pd.read_csv("bnb_price.csv")
 
             # Cari kolom tanggal & harga
             date_col = None
             for c in df_local.columns:
-                if \"date\" in c.lower() or \"tanggal\" in c.lower():
+                if "date" in c.lower() or "tanggal" in c.lower():
                     date_col = c
                     break
             if date_col is None:
                 raise RuntimeError(
-                    \"Yahoo Finance kosong & file bnb_price.csv ada, \"
-                    \"tapi tidak ditemukan kolom tanggal yang jelas.\"
+                    "Yahoo Finance kosong & file bnb_price.csv ada, "
+                    "tapi tidak ditemukan kolom tanggal yang jelas."
                 )
 
             price_col = None
             for c in df_local.columns:
-                if \"close\" in c.lower() or \"price\" in c.lower() or \"harga\" in c.lower():
+                if "close" in c.lower() or "price" in c.lower() or "harga" in c.lower():
                     price_col = c
                     break
             if price_col is None:
                 raise RuntimeError(
-                    \"Yahoo Finance kosong & file bnb_price.csv ada, \"
-                    \"tapi tidak ditemukan kolom harga yang jelas.\"
+                    "Yahoo Finance kosong & file bnb_price.csv ada, "
+                    "tapi tidak ditemukan kolom harga yang jelas."
                 )
 
             df = df_local[[date_col, price_col]].copy()
             df = df.dropna(subset=[date_col, price_col]).reset_index(drop=True)
-            df[date_col] = pd.to_datetime(df[date_col], errors=\"coerce\")
+            df[date_col] = pd.to_datetime(df[date_col], errors="coerce")
             df[price_col] = (
                 df[price_col]
                 .astype(str)
-                .str.replace(\",\", \"\", regex=False)
+                .str.replace(",", "", regex=False)
                 .astype(float)
             )
             df = df.dropna(subset=[date_col, price_col]).reset_index(drop=True)
-            df = df.rename(columns={date_col: \"Date\", price_col: \"Price\"})
-            df = df.sort_values(\"Date\").reset_index(drop=True)
+            df = df.rename(columns={date_col: "Date", price_col: "Price"})
+            df = df.sort_values("Date").reset_index(drop=True)
             return df
 
         # Kalau CSV juga nggak ada → benar-benar gagal
-        msg = \"Data harian kosong dari Yahoo Finance.\"
+        msg = "Data harian kosong dari Yahoo Finance."
         if error_yf is not None:
-            msg += f\" Detail error: {error_yf}\"
-        msg += \" dan file lokal 'bnb_price.csv' juga tidak ditemukan.\"
+            msg += f" Detail error: {error_yf}"
+        msg += " dan file lokal 'bnb_price.csv' juga tidak ditemukan."
         raise RuntimeError(msg)
 
     # ========================
@@ -168,7 +166,7 @@ def load_daily_data(ticker=TICKER):
     # Flatten kalau kolom multiindex
     if isinstance(daily.columns, pd.MultiIndex):
         daily.columns = [
-            \"_\".join([str(c) for c in col if str(c) != \"\"]).strip(\"_\")
+            "_".join([str(c) for c in col if str(c) != ""]).strip("_")
             for col in daily.columns
         ]
 
@@ -176,7 +174,7 @@ def load_daily_data(ticker=TICKER):
 
     # Cari kolom harga yang paling masuk akal
     price_col = None
-    priority = [\"Close\", \"Adj Close\", \"close\", \"adjclose\", \"AdjClose\", \"Adj_Close\"]
+    priority = ["Close", "Adj Close", "close", "adjclose", "AdjClose", "Adj_Close"]
     for p in priority:
         if p in cols:
             price_col = p
@@ -187,10 +185,10 @@ def load_daily_data(ticker=TICKER):
         numeric_cols = [
             c for c in cols
             if np.issubdtype(daily[c].dtype, np.number)
-            and c.lower() not in [\"volume\", \"dividends\", \"stock splits\", \"stocksplits\"]
+            and c.lower() not in ["volume", "dividends", "stock splits", "stocksplits"]
         ]
         if not numeric_cols:
-            raise RuntimeError(f\"Tidak menemukan kolom harga numerik. Kolom: {cols}\")
+            raise RuntimeError(f"Tidak menemukan kolom harga numerik. Kolom: {cols}")
         price_col = numeric_cols[0]
 
     df = daily[[price_col]].copy().dropna(subset=[price_col])
@@ -203,24 +201,24 @@ def load_daily_data(ticker=TICKER):
             date_col = col
             break
     if date_col is None:
-        raise RuntimeError(f\"Tidak menemukan kolom datetime. Kolom: {list(df.columns)}\")
+        raise RuntimeError(f"Tidak menemukan kolom datetime. Kolom: {list(df.columns)}")
 
-    df = df.rename(columns={date_col: \"Date\", price_col: \"Price\"})
-    df = df.dropna(subset=[\"Date\", \"Price\"]).reset_index(drop=True)
+    df = df.rename(columns={date_col: "Date", price_col: "Price"})
+    df = df.dropna(subset=["Date", "Price"]).reset_index(drop=True)
 
-    if not np.issubdtype(df[\"Date\"].dtype, np.datetime64):
-        df[\"Date\"] = pd.to_datetime(df[\"Date\"])
-    df[\"Price\"] = df[\"Price\"].astype(float)
+    if not np.issubdtype(df["Date"].dtype, np.datetime64):
+        df["Date"] = pd.to_datetime(df["Date"])
+    df["Price"] = df["Price"].astype(float)
 
-    df = df.sort_values(\"Date\").reset_index(drop=True)
+    df = df.sort_values("Date").reset_index(drop=True)
     return df
 
 
 def load_model_no_compile(path):
-    \"\"\"
+    """
     Load model Keras/TensorFlow tanpa compile
     untuk menghindari error deserialisasi metrics.
-    \"\"\"
+    """
     try:
         model = tf.keras.models.load_model(path, compile=False)
         return model
@@ -231,21 +229,21 @@ def load_model_no_compile(path):
             return model
         except Exception as e2:
             raise RuntimeError(
-                f\"Gagal memuat model dari {path}.\\n\"
-                f\"Error tf.keras: {e1}\\n\"
-                f\"Error keras.saving: {e2}\"
+                f"Gagal memuat model dari {path}.\n"
+                f"Error tf.keras: {e1}\n"
+                f"Error keras.saving: {e2}"
             )
 
 
 @st.cache_resource(show_spinner=False)
 def load_models_and_scaler():
-    \"\"\"Load LSTM, Bi-LSTM dan scaler dari file artefak (satu folder dengan app.py).\"\"\"
+    """Load LSTM, Bi-LSTM dan scaler dari file artefak (satu folder dengan app.py)."""
     if not os.path.exists(LSTM_PATH):
-        raise FileNotFoundError(f\"Model LSTM tidak ditemukan di {LSTM_PATH}\")
+        raise FileNotFoundError(f"Model LSTM tidak ditemukan di {LSTM_PATH}")
     if not os.path.exists(BILSTM_PATH):
-        raise FileNotFoundError(f\"Model Bi-LSTM tidak ditemukan di {BILSTM_PATH}\")
+        raise FileNotFoundError(f"Model Bi-LSTM tidak ditemukan di {BILSTM_PATH}")
     if not os.path.exists(SCALER_PATH):
-        raise FileNotFoundError(f\"Scaler tidak ditemukan di {SCALER_PATH}\")
+        raise FileNotFoundError(f"Scaler tidak ditemukan di {SCALER_PATH}")
 
     lstm_model = load_model_no_compile(LSTM_PATH)
     bilstm_model = load_model_no_compile(BILSTM_PATH)
@@ -257,27 +255,27 @@ def load_models_and_scaler():
 
 
 def prepare_data(df, scaler, window_size=WINDOW_SIZE):
-    \"\"\"
+    """
     - Ambil kolom Price
     - Scale pakai scaler (hasil training)
     - Buat sliding window
-    \"\"\"
-    prices = df[\"Price\"].values.reshape(-1, 1).astype(float)
+    """
+    prices = df["Price"].values.reshape(-1, 1).astype(float)
     prices_scaled = scaler.transform(prices)
 
     X_all, y_all = create_sliding_window(prices_scaled, window_size)
-    dates_all = df[\"Date\"].iloc[window_size:].reset_index(drop=True)
+    dates_all = df["Date"].iloc[window_size:].reset_index(drop=True)
     X_all_3d = X_all.reshape((X_all.shape[0], X_all.shape[1], 1))
 
     return prices, prices_scaled, X_all_3d, y_all, dates_all
 
 
 def forecast_future(model, prices_scaled, scaler, horizon, window_size=WINDOW_SIZE):
-    \"\"\"
+    """
     Forecast autoregressive:
     - Ambil window terakhir dari data scaled
     - Prediksi 1 hari, append ke window, geser, ulang hingga horizon
-    \"\"\"
+    """
     last_window = prices_scaled[-window_size:, 0].copy()
     preds_scaled = []
 
@@ -297,42 +295,41 @@ def forecast_future(model, prices_scaled, scaler, horizon, window_size=WINDOW_SI
 # ==============================
 def main():
     st.set_page_config(
-        page_title=\"Prediksi BNB - LSTM & Bi-LSTM (Daily)\",
-        layout=\"wide\",
+        page_title="Prediksi BNB - LSTM & Bi-LSTM (Daily)",
+        layout="wide",
     )
 
     # Global font: Poppins
     st.markdown(
-        \"""
+        """
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap');
-        html, body, [class*=\"css\"]  {
+        html, body, [class*="css"]  {
             font-family: 'Poppins', sans-serif;
         }
         </style>
-        \"""
-        ,
+        """,
         unsafe_allow_html=True,
     )
 
     # HEADER
-    header_html = f\"\"\"
-    <div style=\"text-align:center; margin-bottom: 1.5rem;\">
-      <img src=\"{BNB_LOGO_URL}\" alt=\"BNB Logo\" width=\"120\" style=\"margin-bottom:0.5rem;\" />
-      <h2 style=\"margin-bottom:0.25rem;\">📈 Prediksi Harian Binance Coin (BNB) - LSTM &amp; Bi-LSTM</h2>
-      <p style=\"font-size:0.9rem; color:#888;\">
+    header_html = f"""
+    <div style="text-align:center; margin-bottom: 1.5rem;">
+      <img src="{BNB_LOGO_URL}" alt="BNB Logo" width="120" style="margin-bottom:0.5rem;" />
+      <h2 style="margin-bottom:0.25rem;">📈 Prediksi Harian Binance Coin (BNB) - LSTM &amp; Bi-LSTM</h2>
+      <p style="font-size:0.9rem; color:#888;">
         Dashboard ini merupakan alat bantu analisis teknis dan peramalan data historis BNB yang diambil dari Yahoo Finance.
         Hasil prediksi bersifat edukatif dan eksperimental, bukan merupakan saran atau rekomendasi investasi.
       </p>
     </div>
-    \"\"\"
+    """
     st.markdown(header_html, unsafe_allow_html=True)
 
     # SIDEBAR
     with st.sidebar:
-        st.header(\"🔧 Pengaturan\")
+        st.header("🔧 Pengaturan")
         horizon = st.number_input(
-            \"Horizon prediksi ke depan (hari)\",
+            "Horizon prediksi ke depan (hari)",
             min_value=1,
             max_value=30,
             value=DEFAULT_FORECAST_DAYS,
@@ -343,27 +340,27 @@ def main():
     try:
         df = load_daily_data()
     except Exception as e:
-        st.error(f\"Error saat mengambil data BNB harian: {e}\")
+        st.error(f"Error saat mengambil data BNB harian: {e}")
         return
 
     if len(df) < WINDOW_SIZE + 2:
-        st.error(\"Data terlalu sedikit untuk membuat window dan membedakan hari ini & kemarin.\")
+        st.error("Data terlalu sedikit untuk membuat window dan membedakan hari ini & kemarin.")
         return
 
-    df = df.dropna(subset=[\"Date\", \"Price\"]).sort_values(\"Date\").reset_index(drop=True)
+    df = df.dropna(subset=["Date", "Price"]).sort_values("Date").reset_index(drop=True)
 
     # HARI INI & KEMARIN (berdasarkan posisi index)
-    today_date = df[\"Date\"].iloc[-1].date()
-    today_price = float(df[\"Price\"].iloc[-1])
+    today_date = df["Date"].iloc[-1].date()
+    today_price = float(df["Price"].iloc[-1])
 
-    yesterday_date = df[\"Date\"].iloc[-2].date()
-    yesterday_price = float(df[\"Price\"].iloc[-2])
+    yesterday_date = df["Date"].iloc[-2].date()
+    yesterday_price = float(df["Price"].iloc[-2])
 
     # LOAD MODEL & SCALER
     try:
         lstm_model, bilstm_model, scaler = load_models_and_scaler()
     except Exception as e:
-        st.error(f\"Error saat memuat model/scaler: {e}\")
+        st.error(f"Error saat memuat model/scaler: {e}")
         return
 
     # DATA UNTUK MODEL
@@ -379,7 +376,7 @@ def main():
     # INDEX POSISI (BUKAN KALENDER)
     n_points = len(dates_all)
     if n_points < 2:
-        st.error(\"Titik data untuk prediksi terlalu sedikit.\")
+        st.error("Titik data untuk prediksi terlalu sedikit.")
         return
 
     idx_today = n_points - 1
@@ -420,8 +417,8 @@ def main():
         bilstm_model, prices_scaled, scaler, horizon=horizon, window_size=WINDOW_SIZE
     )
 
-    last_daily_date = df[\"Date\"].iloc[-1]
-    future_dates = pd.date_range(last_daily_date + dt.timedelta(days=1), periods=horizon, freq=\"D\")
+    last_daily_date = df["Date"].iloc[-1]
+    future_dates = pd.date_range(last_daily_date + dt.timedelta(days=1), periods=horizon, freq="D")
 
     tomorrow_date = future_dates[0].date()
     tomorrow_lstm = float(future_lstm[0])
@@ -430,83 +427,83 @@ def main():
     # =============================
     # RINGKASAN 4 KOLOM
     # =============================
-    st.markdown(\"### 🧾 Ringkasan Harga & Prediksi (Daily)\")
+    st.markdown("### 🧾 Ringkasan Harga & Prediksi (Daily)")
 
     col1, col2, col3, col4 = st.columns(4)
 
     # 1) Harga hari ini
     with col1:
-        st.markdown(f\"**{format_tanggal_indo(today_date)}**\")
-        st.markdown(\"Harga Hari Ini (Daily)\")
-        st.markdown(f\"### ${today_price:,.4f}\")
+        st.markdown(f"**{format_tanggal_indo(today_date)}**")
+        st.markdown("Harga Hari Ini (Daily)")
+        st.markdown(f"### ${today_price:,.4f}")
 
     # 2) Prediksi hari ini + error
     with col2:
-        st.markdown(f\"**{format_tanggal_indo(today_date)}**\")
-        st.markdown(\"Prediksi Hari Ini\")
-        st.markdown(f\"**LSTM   :** ${pred_today_lstm:,.4f}\")
+        st.markdown(f"**{format_tanggal_indo(today_date)}**")
+        st.markdown("Prediksi Hari Ini")
+        st.markdown(f"**LSTM   :** ${pred_today_lstm:,.4f}")
         st.markdown(
-            f\"<span style='font-size:0.85rem;'>\"
-            f\"Error LSTM vs data hari ini: {err_today_abs_lstm:,.4f} USD \"
-            f\"({err_today_pct_lstm:,.2f}%)</span>\",
+            f"<span style='font-size:0.85rem;'>"
+            f"Error LSTM vs data hari ini: {err_today_abs_lstm:,.4f} USD "
+            f"({err_today_pct_lstm:,.2f}%)</span>",
             unsafe_allow_html=True,
         )
-        st.markdown(f\"**Bi-LSTM:** ${pred_today_bilstm:,.4f}\")
+        st.markdown(f"**Bi-LSTM:** ${pred_today_bilstm:,.4f}")
         st.markdown(
-            f\"<span style='font-size:0.85rem;'>\"
-            f\"Error Bi-LSTM vs data hari ini: {err_today_abs_bi:,.4f} USD \"
-            f\"({err_today_pct_bi:,.2f}%)</span>\",
+            f"<span style='font-size:0.85rem;'>"
+            f"Error Bi-LSTM vs data hari ini: {err_today_abs_bi:,.4f} USD "
+            f"({err_today_pct_bi:,.2f}%)</span>",
             unsafe_allow_html=True,
         )
 
-    # 3) Harga kemarin (data & prediksi) — pasti H-1
+    # 3) Harga kemarin (data & prediksi)
     with col3:
-        st.markdown(f\"**{format_tanggal_indo(yesterday_date)}**\")
-        st.markdown(\"Harga Kemarin (Aktual & Prediksi)\")
-        st.markdown(f\"**Aktual   :** ${yesterday_price:,.4f}\")
-        st.markdown(f\"**LSTM     :** ${pred_yesterday_lstm:,.4f}\")
-        st.markdown(f\"**Bi-LSTM  :** ${pred_yesterday_bilstm:,.4f}\")
+        st.markdown(f"**{format_tanggal_indo(yesterday_date)}**")
+        st.markdown("Harga Kemarin (Aktual & Prediksi)")
+        st.markdown(f"**Aktual   :** ${yesterday_price:,.4f}")
+        st.markdown(f"**LSTM     :** ${pred_yesterday_lstm:,.4f}")
+        st.markdown(f"**Bi-LSTM  :** ${pred_yesterday_bilstm:,.4f}")
 
     # 4) Prediksi besok
     with col4:
-        st.markdown(f\"**{format_tanggal_indo(tomorrow_date)}**\")
-        st.markdown(\"Prediksi Besok\")
-        st.markdown(f\"**LSTM   :** ${tomorrow_lstm:,.4f}\")
-        st.markdown(f\"**Bi-LSTM:** ${tomorrow_bilstm:,.4f}\")
+        st.markdown(f"**{format_tanggal_indo(tomorrow_date)}**")
+        st.markdown("Prediksi Besok")
+        st.markdown(f"**LSTM   :** ${tomorrow_lstm:,.4f}")
+        st.markdown(f"**Bi-LSTM:** ${tomorrow_bilstm:,.4f}")
 
     # =============================
     # AKURASI 7 HARI KE BELAKANG
     # =============================
-    st.markdown(\"### 📉 Akurasi 7 Hari ke Belakang (Daily)\")
+    st.markdown("### 📉 Akurasi 7 Hari ke Belakang (Daily)")
 
     hari_last = [hari_indo_from_date(t) for t in tanggal_last]
 
     df_last = pd.DataFrame({
-        \"Hari\": hari_last,
-        \"Tanggal\": [t.date() for t in tanggal_last],
-        \"Aktual (USD)\": y_true_eval,
-        \"Prediksi LSTM (USD)\": y_pred_lstm_eval,
-        \"Error LSTM (%)\": abs_pct_err_lstm,
-        \"Prediksi Bi-LSTM (USD)\": y_pred_bilstm_eval,
-        \"Error Bi-LSTM (%)\": abs_pct_err_bilstm,
+        "Hari": hari_last,
+        "Tanggal": [t.date() for t in tanggal_last],
+        "Aktual (USD)": y_true_eval,
+        "Prediksi LSTM (USD)": y_pred_lstm_eval,
+        "Error LSTM (%)": abs_pct_err_lstm,
+        "Prediksi Bi-LSTM (USD)": y_pred_bilstm_eval,
+        "Error Bi-LSTM (%)": abs_pct_err_bilstm,
     })
 
     st.dataframe(
         df_last.style.format({
-            \"Aktual (USD)\": \"{:,.4f}\",
-            \"Prediksi LSTM (USD)\": \"{:,.4f}\",
-            \"Error LSTM (%)\": \"{:,.2f}\",
-            \"Prediksi Bi-LSTM (USD)\": \"{:,.4f}\",
-            \"Error Bi-LSTM (%)\": \"{:,.2f}\",
+            "Aktual (USD)": "{:,.4f}",
+            "Prediksi LSTM (USD)": "{:,.4f}",
+            "Error LSTM (%)": "{:,.2f}",
+            "Prediksi Bi-LSTM (USD)": "{:,.4f}",
+            "Error Bi-LSTM (%)": "{:,.2f}",
         })
     )
 
     fig_past, ax_past = plt.subplots(figsize=(10, 4))
-    ax_past.plot(tanggal_last, y_true_eval, label=\"Aktual (Daily)\", linewidth=2)
-    ax_past.plot(tanggal_last, y_pred_lstm_eval, label=\"Prediksi LSTM\")
-    ax_past.plot(tanggal_last, y_pred_bilstm_eval, label=\"Prediksi Bi-LSTM\")
-    ax_past.set_xlabel(\"Tanggal\")
-    ax_past.set_ylabel(\"Harga (USD)\")
+    ax_past.plot(tanggal_last, y_true_eval, label="Aktual (Daily)", linewidth=2)
+    ax_past.plot(tanggal_last, y_pred_lstm_eval, label="Prediksi LSTM")
+    ax_past.plot(tanggal_last, y_pred_bilstm_eval, label="Prediksi Bi-LSTM")
+    ax_past.set_xlabel("Tanggal")
+    ax_past.set_ylabel("Harga (USD)")
     ax_past.grid(True)
     ax_past.legend()
     st.pyplot(fig_past)
@@ -514,33 +511,33 @@ def main():
     # =============================
     # PREDIKSI HORIZON HARI KE DEPAN
     # =============================
-    st.markdown(f\"### 📈 Prediksi {horizon} Hari ke Depan (Daily)\")
+    st.markdown(f"### 📈 Prediksi {horizon} Hari ke Depan (Daily)")
 
     hari_future = [hari_indo_from_date(t) for t in future_dates]
 
     df_future = pd.DataFrame({
-        \"Hari\": hari_future,
-        \"Tanggal\": future_dates.date,
-        \"Prediksi LSTM (USD)\": future_lstm,
-        \"Prediksi Bi-LSTM (USD)\": future_bilstm,
+        "Hari": hari_future,
+        "Tanggal": future_dates.date,
+        "Prediksi LSTM (USD)": future_lstm,
+        "Prediksi Bi-LSTM (USD)": future_bilstm,
     })
 
     st.dataframe(
         df_future.style.format({
-            \"Prediksi LSTM (USD)\": \"{:,.4f}\",
-            \"Prediksi Bi-LSTM (USD)\": \"{:,.4f}\",
+            "Prediksi LSTM (USD)": "{:,.4f}",
+            "Prediksi Bi-LSTM (USD)": "{:,.4f}",
         })
     )
 
     fig_future, ax_future = plt.subplots(figsize=(10, 4))
-    ax_future.plot(future_dates, future_lstm, marker=\"o\", label=\"Forecast LSTM\")
-    ax_future.plot(future_dates, future_bilstm, marker=\"o\", label=\"Forecast Bi-LSTM\")
-    ax_future.set_xlabel(\"Tanggal\")
-    ax_future.set_ylabel(\"Harga (USD)\")
+    ax_future.plot(future_dates, future_lstm, marker="o", label="Forecast LSTM")
+    ax_future.plot(future_dates, future_bilstm, marker="o", label="Forecast Bi-LSTM")
+    ax_future.set_xlabel("Tanggal")
+    ax_future.set_ylabel("Harga (USD)")
     ax_future.grid(True)
     ax_future.legend()
     st.pyplot(fig_future)
 
 
-if __name__ == \"__main__\":
+if __name__ == "__main__":
     main()
